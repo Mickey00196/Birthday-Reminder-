@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbf7f2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Verjaardagen">
+<title>Verjaardagen</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎂</text></svg>">
+<style>
+  :root {
+    --bg: #fbf7f2; --card: #ffffff; --ink: #1f1a17; --muted: #7a6f68; --line: #ece4db;
+    --accent: #e0562f; --accent-soft: #fde9e1; --ok: #2f7d55; --danger: #b3261e;
+    --radius: 16px; --shadow: 0 1px 2px rgba(31,26,23,.06), 0 6px 20px rgba(31,26,23,.06);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 20px 16px calc(110px + env(safe-area-inset-bottom)); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 18px; }
+  h1 { font-size: 28px; letter-spacing: -.02em; margin: 0; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .icon-btn { border: 1px solid var(--line); background: var(--card); width: 40px; height: 40px; border-radius: 12px;
+    display: grid; place-items: center; cursor: pointer; font-size: 18px; }
+  .search { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); margin-bottom: 14px; }
+  .search:focus, .field input:focus, .field textarea:focus, .field select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .today { background: var(--accent); color: #fff; border-radius: var(--radius); padding: 16px 18px; margin-bottom: 16px; box-shadow: var(--shadow); }
+  .today b { font-size: 18px; }
+  .section-title { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 4px 8px; }
+  .list { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 14px; padding: 13px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .row:last-child { border-bottom: 0; }
+  .row:hover { background: #fffaf6; }
+  .date { width: 48px; text-align: center; flex: none; }
+  .date .d { font-size: 20px; font-weight: 700; line-height: 1; }
+  .date .m { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .who { flex: 1; min-width: 0; }
+  .who .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .who .x { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill { font-size: 12px; padding: 4px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; flex: none; }
+  .pill.later { background: #f2ede8; color: var(--muted); font-weight: 500; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 20px; }
+  .empty .big { font-size: 44px; }
+
+  .fab-bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, var(--bg) 35%); display: flex; justify-content: center; gap: 10px; }
+  .btn { border: 0; border-radius: 14px; padding: 13px 20px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: var(--ink); color: #fff; }
+  .btn.secondary { background: var(--card); border: 1px solid var(--line); }
+  .btn.danger { background: transparent; color: var(--danger); }
+  .btn:disabled { opacity: .5; cursor: default; }
+
+  dialog { border: 0; border-radius: 20px; padding: 0; width: min(520px, calc(100% - 24px)); max-height: calc(100% - 40px);
+    box-shadow: 0 20px 60px rgba(0,0,0,.25); background: var(--card); color: var(--ink); }
+  dialog::backdrop { background: rgba(31,26,23,.4); }
+  .sheet { padding: 22px 20px 18px; }
+  .sheet h2 { margin: 0 0 14px; font-size: 21px; }
+  .field { display: block; margin-bottom: 12px; }
+  .field span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field textarea, .field select { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1.6fr 1.2fr; gap: 8px; }
+  .actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 16px; }
+  .actions .right { display: flex; gap: 8px; margin-left: auto; }
+  .hint { font-size: 13px; color: var(--muted); margin: 4px 0 12px; }
+  .hint a { color: var(--accent); }
+  .err { color: var(--danger); font-size: 14px; min-height: 1em; }
+
+  .imp-list { max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; }
+  .imp-row { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  .imp-row:last-child { border-bottom: 0; }
+  .imp-row input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .imp-row .dup { font-size: 12px; color: var(--muted); }
+  .drop { border: 2px dashed var(--line); border-radius: 14px; padding: 22px; text-align: center; color: var(--muted); cursor: pointer; }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+
+  .toast { position: fixed; left: 50%; top: 16px; transform: translateX(-50%) translateY(-120%); background: var(--ink); color: #fff;
+    padding: 10px 16px; border-radius: 12px; font-size: 14px; transition: transform .25s; z-index: 10; max-width: 90%; }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  .toast.error { background: var(--danger); }
+  .status { font-size: 12px; color: var(--muted); text-align: center; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Verjaardagen</h1>
+      <div class="sub" id="count">&nbsp;</div>
+    </div>
+    <button class="icon-btn" id="settingsBtn" title="Instellingen" aria-label="Instellingen">⚙︎</button>
+  </header>
+  <input class="search" id="search" type="search" placeholder="Zoek een naam…" autocomplete="off">
+  <div id="content"></div>
+  <div class="status" id="status"></div>
+</div>
+
+<div class="fab-bar">
+  <button class="btn secondary" id="importBtn">Importeren</button>
+  <button class="btn primary" id="addBtn">+ Toevoegen</button>
+</div>
+
+<!-- Vriend toevoegen / bewerken -->
+<dialog id="friendDlg">
+  <form class="sheet" id="friendForm" method="dialog">
+    <h2 id="friendTitle">Vriend toevoegen</h2>
+    <label class="field"><span>Naam</span><input name="naam" required autocomplete="off"></label>
+    <div class="field"><span>Verjaardag</span>
+      <div class="grid3">
+        <select name="day" required aria-label="Dag"></select>
+        <select name="month" required aria-label="Maand"></select>
+        <input name="year" inputmode="numeric" placeholder="Jaar (optioneel)" aria-label="Geboortejaar" maxlength="4">
+      </div>
+    </div>
+    <label class="field"><span>Telefoon (optioneel, voor de verstuur-link)</span><input name="telefoon" type="tel" placeholder="0612345678"></label>
+    <label class="field"><span>Notitie (optioneel)</span><input name="notitie" placeholder="bv. collega, houdt van taart"></label>
+    <div class="err" id="friendErr"></div>
+    <div class="actions">
+      <button type="button" class="btn danger" id="deleteBtn">Verwijderen</button>
+      <div class="right">
+        <button type="button" class="btn secondary" data-close>Annuleren</button>
+        <button type="submit" class="btn primary">Opslaan</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<!-- Importeren -->
+<dialog id="importDlg">
+  <div class="sheet">
+    <h2>Verjaardagen importeren</h2>
+    <div id="impStep1">
+      <p class="hint">Kies een bestand met contacten of verjaardagen:</p>
+      <ul class="hint" style="padding-left:18px;margin-top:0">
+        <li><b>Contacten (.vcf)</b>: iPhone: Contacten-app → lijst selecteren → Exporteer. Android/Google: <a href="https://contacts.google.com" target="_blank" rel="noopener">contacts.google.com</a> → Exporteren → vCard.</li>
+        <li><b>Agenda (.ics)</b>: een verjaardagsagenda die je exporteert uit Google Agenda of Outlook.</li>
+        <li><b>Lijst (.csv)</b>: kolommen naam, verjaardag (DD-MM-JJJJ), telefoon, notitie.</li>
+      </ul>
+      <label class="drop" id="drop">
+        <input type="file" id="fileInput" accept=".vcf,.vcard,.ics,.csv,.txt,text/vcard,text/calendar,text/csv" multiple hidden>
+        Tik om een bestand te kiezen<br><small>of sleep het hierheen</small>
+      </label>
+      <div class="err" id="impErr"></div>
+    </div>
+    <div id="impStep2" hidden>
+      <p class="hint" id="impSummary"></p>
+      <div class="actions" style="margin:0 0 8px"><button type="button" class="btn secondary" id="impToggle" style="padding:6px 12px">Alles aan/uit</button></div>
+      <div class="imp-list" id="impList"></div>
+    </div>
+    <div class="actions">
+      <div class="right">
+        <button type="button" class="btn secondary" data-close>Annuleren</button>
+        <button type="button" class="btn primary" id="impConfirm" hidden>Toevoegen</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- Instellingen -->
+<dialog id="settingsDlg">
+  <form class="sheet" id="settingsForm" method="dialog">
+    <h2>Koppelen met GitHub</h2>
+    <p class="hint">De app bewaart je vriendenlijst in <code>friends.csv</code> in je eigen (privé) GitHub-repo. Daar leest de dagelijkse check hem ook. Je sleutel blijft alleen op dit apparaat.</p>
+    <label class="field"><span>Repository</span><input name="repo" placeholder="Mickey00196/Birthday-Reminder-" required></label>
+    <label class="field"><span>Branch</span><input name="branch" placeholder="main"></label>
+    <label class="field"><span>GitHub-token</span><input name="token" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+    <p class="hint">Maak een token aan via <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com → Fine-grained token</a>: kies alleen deze repository, en zet bij <i>Repository permissions</i> → <i>Contents</i> op <b>Read and write</b>.</p>
+    <div class="err" id="settingsErr"></div>
+    <div class="actions">
+      <button type="button" class="btn danger" id="logoutBtn">Ontkoppelen</button>
+      <div class="right">
+        <button type="button" class="btn secondary" data-close>Sluiten</button>
+        <button type="submit" class="btn primary">Verbinden</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const MONTHS = ["januari","februari","maart","april","mei","juni","juli","augustus","september","oktober","november","december"];
+const MON_SHORT = ["jan","feb","mrt","apr","mei","jun","jul","aug","sep","okt","nov","dec"];
+const LS = "verjaardagen.settings";
+const FILE_HEADER = [
+  "# Vriendenlijst. Beheer hem het makkelijkst via de app (app/index.html), of bewerk hem hier.",
+  "# verjaardag: DD-MM-JJJJ of DD-MM. telefoon en notitie zijn optioneel.",
+];
+
+const $ = (s) => document.querySelector(s);
+let friends = [];        // {naam, day, month, year, telefoon, notitie}
+let sha = null;          // sha van friends.csv op GitHub
+let settings = JSON.parse(localStorage.getItem(LS) || "{}");
+let editing = -1;
+let importCandidates = [];
+
+/* ------------------------------------------------------------------ CSV */
+function parseCSV(text) {
+  const rows = []; let row = [], field = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i+1] === '"') { field += '"'; i++; } else q = false; }
+      else field += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(field); field = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i+1] === "\n") i++;
+      row.push(field); rows.push(row); row = []; field = "";
+    } else field += c;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim()) && !r[0].trim().startsWith("#"));
+}
+const csvField = (v) => /[",\n\r]/.test(v) || /^\s|\s$/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+
+function parseBirthday(s) {
+  s = (s || "").trim(); let m;
+  if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) return valid(+m[3], +m[2], +m[1]);
+  if ((m = s.match(/^(\d{1,2})[-\/.](\d{1,2})(?:[-\/.](\d{4}))?$/))) return valid(+m[1], +m[2], m[3] ? +m[3] : null);
+  return null;
+}
+function valid(day, month, year) {
+  if (year && (year < 1900 || year > 2100)) year = null;
+  const d = new Date(year || 2000, month - 1, day);
+  return d.getMonth() === month - 1 && d.getDate() === day ? { day, month, year } : null;
+}
+const pad = (n) => String(n).padStart(2, "0");
+const fmtBirthday = (f) => `${pad(f.day)}-${pad(f.month)}` + (f.year ? `-${f.year}` : "");
+
+function friendsFromCSV(text) {
+  const rows = parseCSV(text); if (!rows.length) return [];
+  const head = rows[0].map(h => h.trim().toLowerCase());
+  const idx = (k) => head.indexOf(k);
+  const out = [];
+  for (const r of rows.slice(1)) {
+    const get = (k) => (idx(k) >= 0 ? (r[idx(k)] || "").trim() : "");
+    const naam = get("naam"); const b = parseBirthday(get("verjaardag"));
+    if (naam && b) out.push({ naam, ...b, telefoon: get("telefoon"), notitie: get("notitie") });
+  }
+  return out;
+}
+function friendsToCSV(list) {
+  const sorted = [...list].sort((a, b) => a.month - b.month || a.day - b.day || a.naam.localeCompare(b.naam));
+  const lines = [...FILE_HEADER, "naam,verjaardag,telefoon,notitie"];
+  for (const f of sorted) lines.push([f.naam, fmtBirthday(f), f.telefoon || "", f.notitie || ""].map(csvField).join(","));
+  return lines.join("\n") + "\n";
+}
+
+/* ------------------------------------------------------------------ vCard / iCal import */
+function unfold(text) { return text.replace(/\r\n/g, "\n").replace(/\n[ \t]/g, ""); }
+function vUnescape(v) { return v.replace(/\\n/gi, " ").replace(/\\([,;\\])/g, "$1").trim(); }
+function parseImportDate(v, keepYear = true) {
+  v = v.trim().replace(/T.*$/, ""); let m;
+  if ((m = v.match(/^--(\d{2})-?(\d{2})$/))) return valid(+m[2], +m[1], null);
+  if ((m = v.match(/^(\d{4})-?(\d{2})-?(\d{2})$/))) {
+    let y = +m[1]; if (!keepYear || y === 1604 || y < 1900) y = null; // 1604 = iPhone "geen jaar"
+    return valid(+m[3], +m[2], y);
+  }
+  return null;
+}
+function parseVCF(text) {
+  const out = [];
+  for (const block of unfold(text).split(/BEGIN:VCARD/i).slice(1)) {
+    const lines = block.split("\n"); let naam = "", nParts = null, bday = null, tels = [];
+    for (const line of lines) {
+      const i = line.indexOf(":"); if (i < 0) continue;
+      const key = line.slice(0, i).toUpperCase(), val = line.slice(i + 1);
+      const name = key.split(";")[0].replace(/^ITEM\d+\./, "");
+      if (name === "FN") naam = vUnescape(val);
+      else if (name === "N") nParts = val.split(";").map(vUnescape);
+      else if (name === "BDAY") bday = parseImportDate(val);
+      else if (name === "TEL") tels.push({ cell: /CELL|MOBILE|IPHONE/.test(key), v: val.trim() });
+    }
+    if (!naam && nParts) naam = [nParts[1], nParts[2], nParts[0]].filter(Boolean).join(" ");
+    if (naam && bday) {
+      const tel = (tels.find(t => t.cell) || tels[0] || {}).v || "";
+      out.push({ naam, ...bday, telefoon: tel, notitie: "" });
+    }
+  }
+  return out;
+}
+function cleanEventName(s) {
+  return s
+    .replace(/^(verjaardag( van)?|birthday( of)?|anniversaire( de)?|geburtstag( von)?)\s*[:\-]?\s*/i, "")
+    .replace(/[’']s (birthday|verjaardag)$/i, "")
+    .replace(/\s*(is jarig|jarig|verjaardag|birthday|\(\d+\)|🎂|🎉)\s*$/gi, "")
+    .trim();
+}
+function parseICS(text) {
+  const out = [];
+  for (const block of unfold(text).split(/BEGIN:VEVENT/i).slice(1)) {
+    let summary = "", start = null, yearly = false;
+    for (const line of block.split("\n")) {
+      const i = line.indexOf(":"); if (i < 0) continue;
+      const name = line.slice(0, i).split(";")[0].toUpperCase(), val = line.slice(i + 1);
+      if (name === "SUMMARY") summary = vUnescape(val);
+      else if (name === "DTSTART") start = val;
+      else if (name === "RRULE" && /FREQ=YEARLY/i.test(val)) yearly = true;
+    }
+    const looksLikeBirthday = yearly || /verjaardag|birthday|jarig|🎂/i.test(summary);
+    // jaar uit een agenda is meestal niet het geboortejaar, dus dat laten we weg
+    const d = start && parseImportDate(start, false);
+    const naam = cleanEventName(summary);
+    if (looksLikeBirthday && d && naam) out.push({ naam, ...d, telefoon: "", notitie: "" });
+  }
+  return out;
+}
+function parseAny(text, filename) {
+  if (/BEGIN:VCARD/i.test(text)) return parseVCF(text);
+  if (/BEGIN:VCALENDAR|BEGIN:VEVENT/i.test(text)) return parseICS(text);
+  const viaHeader = friendsFromCSV(text);
+  if (viaHeader.length) return viaHeader;
+  // CSV zonder kopregel: naam,datum[,telefoon][,notitie]
+  return parseCSV(text).map(r => {
+    const b = parseBirthday(r[1]); return r[0] && b ? { naam: r[0].trim(), ...b, telefoon: (r[2]||"").trim(), notitie: (r[3]||"").trim() } : null;
+  }).filter(Boolean);
+}
+
+/* ------------------------------------------------------------------ GitHub */
+function b64encode(str) { const bytes = new TextEncoder().encode(str); let bin = ""; bytes.forEach(b => bin += String.fromCharCode(b)); return btoa(bin); }
+function b64decode(b64) { const bin = atob(b64.replace(/\s/g, "")); return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))); }
+const apiUrl = () => `https://api.github.com/repos/${settings.repo}/contents/friends.csv`;
+async function gh(url, opts = {}) {
+  const res = await fetch(url, { ...opts, headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${settings.token}`, "X-GitHub-Api-Version": "2022-11-28", ...(opts.headers || {}) } });
+  if (!res.ok && res.status !== 404) {
+    const body = await res.json().catch(() => ({}));
+    const msg = res.status === 401 ? "Token ongeldig of verlopen." : res.status === 403 ? "Token heeft geen schrijfrechten (Contents: Read and write)." : res.status === 409 ? "De lijst is ondertussen ergens anders aangepast. Herlaad de pagina." : (body.message || `GitHub-fout ${res.status}`);
+    throw new Error(msg);
+  }
+  return res;
+}
+async function load() {
+  setStatus("Laden…");
+  const res = await gh(`${apiUrl()}?ref=${encodeURIComponent(settings.branch || "main")}&t=${Date.now()}`);
+  if (res.status === 404) { friends = []; sha = null; }
+  else { const j = await res.json(); sha = j.sha; friends = friendsFromCSV(b64decode(j.content)); }
+  setStatus(`Gekoppeld met ${settings.repo}`);
+  render();
+}
+async function save(message) {
+  setStatus("Opslaan…");
+  const body = { message, content: b64encode(friendsToCSV(friends)), branch: settings.branch || "main" };
+  if (sha) body.sha = sha;
+  const res = await gh(apiUrl(), { method: "PUT", body: JSON.stringify(body) });
+  sha = (await res.json()).content.sha;
+  setStatus(`Opgeslagen in ${settings.repo}`);
+}
+async function mutate(change, message, okText) {
+  const backup = friends.map(f => ({ ...f }));
+  change(); render();
+  try { await save(message); toast(okText); }
+  catch (e) { friends = backup; render(); toast(e.message, true); setStatus("Niet opgeslagen"); }
+}
+
+/* ------------------------------------------------------------------ weergave */
+function nextBirthday(f, today) {
+  const y = today.getFullYear();
+  const make = (yr) => { let m = f.month - 1, d = f.day; if (m === 1 && d === 29 && new Date(yr, 1, 29).getMonth() !== 1) d = 28; return new Date(yr, m, d); };
+  let n = make(y); if (n < today) n = make(y + 1); return n;
+}
+function render() {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const q = $("#search").value.trim().toLowerCase();
+  const items = friends.map((f, i) => {
+    const next = nextBirthday(f, today);
+    const days = Math.round((next - today) / 864e5);
+    const age = f.year ? next.getFullYear() - f.year : null;
+    return { f, i, next, days, age };
+  }).filter(x => !q || x.f.naam.toLowerCase().includes(q)).sort((a, b) => a.days - b.days || a.f.naam.localeCompare(b.f.naam));
+
+  $("#count").textContent = friends.length === 1 ? "1 vriend" : `${friends.length} vrienden`;
+  const c = $("#content"); c.innerHTML = "";
+  if (!settings.token) { c.innerHTML = `<div class="empty"><div class="big">🔗</div><p>Koppel eerst je GitHub-repo via ⚙︎ om je vriendenlijst te laden.</p><button class="btn primary" onclick="openSettings()">Koppelen</button></div>`; return; }
+  if (!friends.length) { c.innerHTML = `<div class="empty"><div class="big">🎈</div><p>Nog niemand in je lijst.<br>Voeg iemand toe, of importeer je contacten.</p></div>`; return; }
+  if (!items.length) { c.innerHTML = `<div class="empty">Niemand gevonden.</div>`; return; }
+
+  const jarig = items.filter(x => x.days === 0);
+  if (jarig.length && !q) {
+    const t = document.createElement("div"); t.className = "today";
+    t.innerHTML = `🎉 Vandaag jarig<br><b>${jarig.map(x => esc(x.f.naam) + (x.age ? ` (${x.age})` : "")).join(", ")}</b>`;
+    c.appendChild(t);
+  }
+  const groups = [["Binnenkort", x => x.days <= 30], ["Later", x => x.days > 30]];
+  for (const [title, test] of groups) {
+    const g = items.filter(test); if (!g.length) continue;
+    const h = document.createElement("div"); h.className = "section-title"; h.textContent = title; c.appendChild(h);
+    const list = document.createElement("div"); list.className = "list";
+    for (const x of g) {
+      const row = document.createElement("div"); row.className = "row";
+      const when = x.days === 0 ? "Vandaag" : x.days === 1 ? "Morgen" : `over ${x.days} dagen`;
+      const extra = [x.age ? `wordt ${x.age}` : null, x.f.notitie || null].filter(Boolean).join(" · ");
+      row.innerHTML = `<div class="date"><div class="d">${x.f.day}</div><div class="m">${MON_SHORT[x.f.month - 1]}</div></div>
+        <div class="who"><div class="n">${esc(x.f.naam)}</div><div class="x">${esc(extra) || "&nbsp;"}</div></div>
+        <span class="pill ${x.days > 7 ? "later" : ""}">${when}</span>`;
+      row.onclick = () => openFriend(x.i);
+      list.appendChild(row);
+    }
+    c.appendChild(list);
+  }
+}
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function setStatus(t) { $("#status").textContent = t; }
+let toastTimer;
+function toast(t, error = false) { const el = $("#toast"); el.textContent = t; el.className = "toast show" + (error ? " error" : ""); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.className = "toast", error ? 5000 : 2200); }
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/* ------------------------------------------------------------------ vriend-formulier */
+const form = $("#friendForm");
+form.day.innerHTML = Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join("");
+form.month.innerHTML = MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join("");
+function openFriend(i) {
+  if (!settings.token) return openSettings();
+  editing = i; const f = i >= 0 ? friends[i] : { naam: "", day: 1, month: new Date().getMonth() + 1, year: null, telefoon: "", notitie: "" };
+  $("#friendTitle").textContent = i >= 0 ? "Vriend bewerken" : "Vriend toevoegen";
+  form.naam.value = f.naam; form.day.value = f.day; form.month.value = f.month; form.year.value = f.year || "";
+  form.telefoon.value = f.telefoon || ""; form.notitie.value = f.notitie || "";
+  $("#deleteBtn").hidden = i < 0; $("#friendErr").textContent = "";
+  $("#friendDlg").showModal(); if (i < 0) form.naam.focus();
+}
+form.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const naam = form.naam.value.trim(); const yearTxt = form.year.value.trim();
+  if (yearTxt && !/^\d{4}$/.test(yearTxt)) return $("#friendErr").textContent = "Vul het jaar in als 4 cijfers, of laat het leeg.";
+  const b = valid(+form.day.value, +form.month.value, yearTxt ? +yearTxt : null);
+  if (!naam) return $("#friendErr").textContent = "Vul een naam in.";
+  if (!b) return $("#friendErr").textContent = "Die datum bestaat niet.";
+  if (friends.some((f, i) => i !== editing && sameName(f.naam, naam))) return $("#friendErr").textContent = "Er staat al iemand met deze naam in je lijst.";
+  const f = { naam, ...b, telefoon: form.telefoon.value.trim(), notitie: form.notitie.value.trim() };
+  const idx = editing; $("#friendDlg").close();
+  if (idx >= 0) mutate(() => friends[idx] = f, `Verjaardag van ${naam} bijgewerkt`, "Opgeslagen ✓");
+  else mutate(() => friends.push(f), `${naam} toegevoegd`, `${naam} toegevoegd ✓`);
+});
+$("#deleteBtn").onclick = () => {
+  const f = friends[editing]; if (!confirm(`${f.naam} verwijderen?`)) return;
+  const idx = editing; $("#friendDlg").close();
+  mutate(() => friends.splice(idx, 1), `${f.naam} verwijderd`, "Verwijderd");
+};
+
+/* ------------------------------------------------------------------ import */
+function openImport() {
+  if (!settings.token) return openSettings();
+  importCandidates = []; $("#impStep1").hidden = false; $("#impStep2").hidden = true; $("#impConfirm").hidden = true;
+  $("#impErr").textContent = ""; $("#fileInput").value = ""; $("#importDlg").showModal();
+}
+async function handleFiles(files) {
+  let found = [];
+  for (const file of files) found = found.concat(parseAny(await file.text(), file.name));
+  // dubbele namen binnen het bestand samenvoegen
+  const seen = new Map(); for (const f of found) if (!seen.has(f.naam.toLowerCase())) seen.set(f.naam.toLowerCase(), f);
+  importCandidates = [...seen.values()].map(f => ({ f, dup: friends.some(x => sameName(x.naam, f.naam)) }))
+    .sort((a, b) => a.f.naam.localeCompare(b.f.naam));
+  if (!importCandidates.length) { $("#impErr").textContent = "Geen verjaardagen gevonden in dit bestand. Staan de verjaardagen wel in je contacten?"; return; }
+  const nNew = importCandidates.filter(x => !x.dup).length;
+  $("#impSummary").textContent = `${importCandidates.length} verjaardagen gevonden, waarvan ${nNew} nieuw. Vink aan wie je wilt toevoegen.`;
+  $("#impList").innerHTML = importCandidates.map((x, i) => `<label class="imp-row"><input type="checkbox" data-i="${i}" ${x.dup ? "" : "checked"}>
+    <div style="flex:1;min-width:0"><div>${esc(x.f.naam)}</div><div class="dup">${x.f.day} ${MONTHS[x.f.month - 1]}${x.f.year ? " " + x.f.year : ""}${x.dup ? " · staat al in je lijst" : ""}</div></div></label>`).join("");
+  $("#impStep1").hidden = true; $("#impStep2").hidden = false; $("#impConfirm").hidden = false;
+}
+$("#fileInput").onchange = (e) => handleFiles([...e.target.files]).catch(err => $("#impErr").textContent = err.message);
+const drop = $("#drop");
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); handleFiles([...e.dataTransfer.files]); };
+$("#impToggle").onclick = () => { const boxes = [...document.querySelectorAll("#impList input")]; const all = boxes.every(b => b.checked); boxes.forEach(b => b.checked = !all); };
+$("#impConfirm").onclick = () => {
+  const chosen = [...document.querySelectorAll("#impList input:checked")].map(b => importCandidates[+b.dataset.i]);
+  if (!chosen.length) return $("#importDlg").close();
+  $("#importDlg").close();
+  mutate(() => {
+    for (const { f } of chosen) {
+      const i = friends.findIndex(x => sameName(x.naam, f.naam));
+      if (i >= 0) friends[i] = { ...friends[i], ...f, telefoon: f.telefoon || friends[i].telefoon, notitie: friends[i].notitie, year: f.year || friends[i].year };
+      else friends.push(f);
+    }
+  }, `${chosen.length} verjaardagen geïmporteerd`, `${chosen.length} verjaardagen toegevoegd ✓`);
+};
+
+/* ------------------------------------------------------------------ instellingen */
+const sform = $("#settingsForm");
+function openSettings() {
+  sform.repo.value = settings.repo || "Mickey00196/Birthday-Reminder-"; sform.branch.value = settings.branch || "main";
+  sform.token.value = settings.token || ""; $("#settingsErr").textContent = ""; $("#settingsDlg").showModal();
+}
+sform.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const prev = settings;
+  settings = { repo: sform.repo.value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/$/, ""), branch: sform.branch.value.trim() || "main", token: sform.token.value.trim() };
+  try { await load(); localStorage.setItem(LS, JSON.stringify(settings)); $("#settingsDlg").close(); toast("Gekoppeld ✓"); }
+  catch (err) { settings = prev; $("#settingsErr").textContent = err.message; }
+});
+$("#logoutBtn").onclick = () => { localStorage.removeItem(LS); settings = {}; friends = []; sha = null; $("#settingsDlg").close(); setStatus(""); render(); };
+
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
+$("#addBtn").onclick = () => openFriend(-1);
+$("#importBtn").onclick = openImport;
+$("#settingsBtn").onclick = openSettings;
+$("#search").oninput = render;
+
+render();
+if (settings.token) load().catch(e => { toast(e.message, true); setStatus("Kon de lijst niet laden"); });
+</script>
+</body>
+</html>

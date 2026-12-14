@@ -132,7 +132,7 @@ TEMPLATES_WITH_AGE = [
 
 
 def suggest_message(friend: Friend, today: date) -> str:
-    first_name = friend.name.split()[0]
+    first_name = friend.name.split()[0].rstrip(",")
     age = age_on(friend, today)
     pool = TEMPLATES_WITH_AGE + TEMPLATES if age else TEMPLATES
     # vast per persoon per jaar, maar elk jaar anders

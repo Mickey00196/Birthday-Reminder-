@@ -12,6 +12,31 @@ Het draait gratis op GitHub Actions; je hoeft zelf geen computer aan te laten st
 
 ## Vrienden toevoegen
 
+### Met de app (makkelijkst)
+
+In `app/index.html` zit een simpele app waarmee je vrienden toevoegt, bewerkt en verwijdert,
+en in één keer verjaardagen importeert uit:
+
+- **je telefooncontacten** (.vcf): iPhone: Contacten → lijst selecteren → Exporteer.
+  Android/Google: [contacts.google.com](https://contacts.google.com) → Exporteren → vCard.
+  Alleen contacten waarbij een verjaardag is ingevuld worden meegenomen, inclusief hun mobiele nummer.
+- **een verjaardagsagenda** (.ics) uit Google Agenda of Outlook (zonder geboortejaar).
+- **een lijstje** (.csv) met naam en datum.
+
+Je ziet eerst een overzicht en vinkt aan wie erbij moet; wie al in je lijst staat wordt niet dubbel toegevoegd.
+
+De app slaat alles op in `friends.csv` in deze repo, dus de dagelijkse check gebruikt meteen de nieuwe lijst.
+Eenmalig koppelen (tandwieltje ⚙︎ in de app):
+
+1. Maak een [fine-grained token](https://github.com/settings/personal-access-tokens/new) aan.
+   Kies bij *Repository access* alleen **Birthday-Reminder-**, en zet bij *Repository permissions* →
+   *Contents* op **Read and write**. Kies een vervaldatum die je bevalt.
+2. Plak het token in de app. Het blijft alleen op dat apparaat (in de browser) bewaard.
+
+Tip: open de app op je telefoon en kies *Zet op beginscherm*, dan werkt hij als een gewone app.
+
+### Met de hand
+
 Open `friends.csv` op GitHub, klik op het potloodje (✏️) en voeg per vriend een regel toe:
 
 ```
@@ -22,7 +47,6 @@ Bram,03-07,,
 
 - `verjaardag`: `DD-MM-JJJJ` (dan staat de leeftijd in het bericht) of alleen `DD-MM`.
 - `telefoon` en `notitie` mag je leeg laten.
-- Klik op **Commit changes** en klaar.
 
 > ⚠️ **Privacy:** deze repository is nu **openbaar**, dus iedereen kan `friends.csv` lezen.
 > Kies één van deze twee:
@@ -30,6 +54,7 @@ Bram,03-07,,
 >   Daarna kun je gewoon `friends.csv` bewerken.
 > - Of laat de repo openbaar, laat `friends.csv` leeg en zet je lijst in een secret met de naam
 >   `FRIENDS_CSV` (zelfde inhoud als het bestand). Het secret gaat dan voor op het bestand.
+>   Let op: de app werkt dan niet, want die schrijft naar `friends.csv`.
 
 ## Eenmalige setup (± 10 minuten)
 
