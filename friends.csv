@@ -1,0 +1,7 @@
+# Vriendenlijst. Eén vriend per regel. Regels die met # beginnen worden genegeerd.
+# naam        : verplicht
+# verjaardag  : DD-MM-JJJJ (met jaar, dan staat de leeftijd in het bericht) of DD-MM
+# telefoon    : optioneel, bv. 0612345678 of +31612345678 -> dan krijg je een link om direct te versturen
+# notitie     : optioneel, bv. "collega" of "houdt van taart"
+naam,verjaardag,telefoon,notitie
+Voorbeeld Vriend,01-01-1990,0612345678,dit is een voorbeeld; vervang door je eigen vrienden

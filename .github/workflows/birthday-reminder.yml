@@ -1,0 +1,36 @@
+name: Dagelijkse verjaardagscheck
+
+on:
+  schedule:
+    # 07:00 UTC = 08:00 in de winter / 09:00 in de zomer (Nederlandse tijd)
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      today:
+        description: "Test met een andere datum (JJJJ-MM-DD), leeg = vandaag"
+        required: false
+        default: ""
+      dry_run:
+        description: "Droogtest: alleen tonen, niets versturen"
+        type: boolean
+        default: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verjaardagen checken en herinneringen sturen
+        env:
+          CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
+          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          FRIENDS_CSV: ${{ secrets.FRIENDS_CSV }}
+          TODAY: ${{ inputs.today }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: python birthday_reminder.py
