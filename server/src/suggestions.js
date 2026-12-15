@@ -1,4 +1,6 @@
-// Felicitatieteksten. Bouwstap 4 voegt een AI-variant toe; deze vaste teksten blijven de fallback,
+import { aiEnabled, aiSuggestion, takeAiQuota } from "./ai.js";
+
+// Felicitatieteksten. Met ANTHROPIC_API_KEY schrijft Claude ze (ai.js); deze vaste teksten blijven de fallback,
 // zodat een reminder nooit wegblijft omdat een suggestie mislukt.
 // Regels: één alinea, max ±250 tekens, hooguit 2 emoji, geen clichés.
 
@@ -99,23 +101,31 @@ export function templateSuggestion({ name, relation, age, tone, language }, rand
     .slice(0, 260);
 }
 
-/** Haalt de suggestie voor dit contact en jaar op, of maakt en bewaart hem. */
+/** Haalt de suggestie voor dit contact en jaar op, of maakt en bewaart hem (AI als dat kan, anders vaste tekst). */
 export async function getOrCreateSuggestion(db, contact, profile, year, { force = false } = {}) {
   if (!force) {
     const { rows } = await db.query("select text, source from suggestions where contact_id=$1 and year=$2", [contact.id, year]);
     if (rows[0]) return rows[0];
   }
-  const text = templateSuggestion({
+  const input = {
     name: contact.name,
     relation: contact.relation,
     age: contact.birth_year ? year - contact.birth_year : null,
     tone: contact.tone || profile.default_tone,
     language: contact.language || profile.default_language,
-  });
+  };
+  let text = null, source = "template", limited = false;
+  if (aiEnabled() && profile.id) {
+    if (await takeAiQuota(db, profile.id)) {
+      text = await aiSuggestion({ firstName: firstName(input.name), relation: input.relation, age: input.age, tone: input.tone, language: input.language === "en" ? "en" : "nl" });
+      if (text) source = "ai";
+    } else limited = true;
+  }
+  if (!text) text = templateSuggestion(input);
   await db.query(
-    `insert into suggestions (contact_id, year, text, source) values ($1,$2,$3,'template')
+    `insert into suggestions (contact_id, year, text, source) values ($1,$2,$3,$4)
      on conflict (contact_id, year) do update set text=excluded.text, source=excluded.source`,
-    [contact.id, year, text],
+    [contact.id, year, text, source],
   );
-  return { text, source: "template" };
+  return limited ? { text, source, limited: true } : { text, source };
 }

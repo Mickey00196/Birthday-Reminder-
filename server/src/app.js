@@ -14,10 +14,15 @@ const COOKIE = "jarig_session";
 const secureCookie = () => (process.env.PUBLIC_URL || "").startsWith("https://");
 const RELATIONS = ["vriend", "familie", "collega", "anders"];
 const TONES = ["luchtig", "warm", "grappig"];
+// De iOS-app (Engels) noemt de tonen Short / Personal / Funny; intern blijven de bestaande waarden.
+const TONE_ALIASES = { short: "luchtig", personal: "warm", funny: "grappig" };
+export const normTone = (t) => (typeof t === "string" ? TONE_ALIASES[t.toLowerCase()] || t : t);
+const MAX_CODE_ATTEMPTS = 5;
 const LANGS = ["nl", "en"];
 
-class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
-const bad = (msg) => { throw new HttpError(400, msg); };
+// `code` is een vaste, taalonafhankelijke foutcode, zodat de iOS-app zelf (Engelse) teksten kan tonen.
+class HttpError extends Error { constructor(status, message, code) { super(message); this.status = status; this.code = code; } }
+const bad = (msg, code) => { throw new HttpError(400, msg, code); };
 
 const PROFILE_FIELDS = "id,email,whatsapp_number,(whatsapp_verified_at is not null) as whatsapp_verified,whatsapp_verified_at,whatsapp_opt_in_at,timezone,notify_time,reminder_offsets,channel_whatsapp,channel_email,default_tone,default_language,onboarded,created_at";
 const CONTACT_FIELDS = "id,name,birth_day,birth_month,birth_year,relation,phone,language,tone,notes,reminders_enabled,created_at";
@@ -41,7 +46,7 @@ export function cleanContact(input, partial = false) {
   if (has("relation")) { if (!RELATIONS.includes(input.relation)) bad("Onbekende relatie."); out.relation = input.relation; }
   if (has("phone")) out.phone = input.phone ? String(input.phone).trim().slice(0, 40) : null;
   if (has("language")) { if (input.language && !LANGS.includes(input.language)) bad("Onbekende taal."); out.language = input.language || null; }
-  if (has("tone")) { if (input.tone && !TONES.includes(input.tone)) bad("Onbekende toon."); out.tone = input.tone || null; }
+  if (has("tone")) { const t = normTone(input.tone); if (t && !TONES.includes(t)) bad("Onbekende toon."); out.tone = t || null; }
   if (has("notes")) out.notes = input.notes ? String(input.notes).slice(0, 1000) : null;
   if (has("reminders_enabled")) out.reminders_enabled = !!input.reminders_enabled;
   return out;
@@ -63,7 +68,7 @@ export function createApp(db) {
   }));
 
   app.onError((err, c) => {
-    if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
+    if (err instanceof HttpError) return c.json(err.code ? { error: err.message, code: err.code } : { error: err.message }, err.status);
     console.error(err);
     return c.json({ error: "Er ging iets mis. Probeer het later opnieuw." }, 500);
   });
@@ -91,14 +96,17 @@ export function createApp(db) {
 
   const lastMagic = new Map();
   app.post("/api/auth/magic-link", async (c) => {
-    const { email } = await c.req.json().catch(() => ({}));
+    const { email, language } = await c.req.json().catch(() => ({}));
     const e = String(email || "").trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) bad("Vul een geldig e-mailadres in.");
-    if (Date.now() - (lastMagic.get(e) || 0) < 60_000) throw new HttpError(429, "Even geduld, je kunt over een minuut een nieuwe link aanvragen.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) bad("Vul een geldig e-mailadres in.", "invalid_email");
+    if (Date.now() - (lastMagic.get(e) || 0) < 60_000) throw new HttpError(429, "Even geduld, je kunt over een minuut een nieuwe link aanvragen.", "rate_limited");
     lastMagic.set(e, Date.now());
     const t = token();
-    await db.query("insert into magic_links (token_hash,email,expires_at) values ($1,$2,now() + interval '15 minutes')", [sha(t), e]);
-    const mail = magicLinkMail(`${publicUrl()}/api/auth/callback?token=${t}`);
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+    // Een nieuwe aanvraag maakt oudere, ongebruikte codes voor dit adres ongeldig.
+    await db.query("update magic_links set expires_at=now() where email=$1 and used_at is null and expires_at > now()", [e]);
+    await db.query("insert into magic_links (token_hash,email,expires_at,code_hash) values ($1,$2,now() + interval '15 minutes',$3)", [sha(t), e, sha(`${e}:${code}`)]);
+    const mail = magicLinkMail(`${publicUrl()}/api/auth/callback?token=${t}`, code, language === "en" ? "en" : "nl");
     await sendMail({ to: e, ...mail });
     return c.json({ ok: true });
   });
@@ -109,6 +117,31 @@ export function createApp(db) {
       "update magic_links set used_at=now() where token_hash=$1 and used_at is null and expires_at > now() returning email", [sha(t)]);
     if (!rows[0]) return loginError(c, "Deze link is verlopen of al gebruikt. Vraag een nieuwe aan.");
     return finishLogin(c, rows[0].email);
+  });
+
+  // Native app: zelfde mail, maar de gebruiker typt de 6-cijferige code in. Geeft een bearer-token terug
+  // (opslaan in de iOS Keychain), geen cookie. Max. 5 pogingen per code, 15 minuten geldig.
+  app.post("/api/auth/verify-code", async (c) => {
+    const { email, code } = await c.req.json().catch(() => ({}));
+    const e = String(email || "").trim().toLowerCase();
+    const k = String(code || "").replace(/\D/g, "");
+    if (!e || k.length !== 6) bad("Vul de 6 cijfers uit de mail in.", "invalid_code");
+    const { rows } = await db.query(
+      `select token_hash, code_hash, attempts from magic_links
+        where email=$1 and used_at is null and expires_at > now() and code_hash is not null
+        order by expires_at desc limit 1`, [e]);
+    const row = rows[0];
+    if (!row || row.attempts >= MAX_CODE_ATTEMPTS) throw new HttpError(400, "Deze code is verlopen. Vraag een nieuwe aan.", "code_expired");
+    const ok = crypto.timingSafeEqual(Buffer.from(row.code_hash), Buffer.from(sha(`${e}:${k}`)));
+    if (!ok) {
+      await db.query("update magic_links set attempts=attempts+1 where token_hash=$1", [row.token_hash]);
+      throw new HttpError(400, "Die code klopt niet.", "invalid_code");
+    }
+    const { rowCount } = await db.query("update magic_links set used_at=now() where token_hash=$1 and used_at is null", [row.token_hash]);
+    if (!rowCount) throw new HttpError(400, "Deze code is verlopen. Vraag een nieuwe aan.", "code_expired");
+    const id = await upsertProfile(e);
+    const t = await createSession(id);
+    return c.json({ token: t, expires_in_days: SESSION_DAYS, profile: await me(id) });
   });
 
   const oauthStates = new Map();
@@ -172,7 +205,7 @@ export function createApp(db) {
     const chW = set.channel_whatsapp ?? u.channel_whatsapp, chE = set.channel_email ?? u.channel_email;
     if (!chW && !chE) bad("Minstens één kanaal moet aan staan.");
     if (set.channel_whatsapp && !u.whatsapp_verified_at) bad("Verifieer eerst je WhatsApp-nummer.");
-    if ("default_tone" in b) { if (!TONES.includes(b.default_tone)) bad("Onbekende toon."); set.default_tone = b.default_tone; }
+    if ("default_tone" in b) { const t = normTone(b.default_tone); if (!TONES.includes(t)) bad("Onbekende toon."); set.default_tone = t; }
     if ("default_language" in b) { if (!LANGS.includes(b.default_language)) bad("Onbekende taal."); set.default_language = b.default_language; }
     if ("whatsapp_number" in b) {
       const n = b.whatsapp_number ? normalizePhone(b.whatsapp_number) : null;
@@ -323,7 +356,7 @@ export function createApp(db) {
     const r = rows[0];
     if (!r) return c.html(page("Link verlopen", "<p>Deze link werkt niet meer. Open Jarig om iemand te feliciteren.</p>"), 410);
     const year = +r.bdate.slice(0, 4);
-    const { text } = await getOrCreateSuggestion(db, { id: r.cid, name: r.name, birth_year: r.birth_year, relation: r.relation, language: r.language, tone: r.tone }, r, year);
+    const { text } = await getOrCreateSuggestion(db, { id: r.cid, name: r.name, birth_year: r.birth_year, relation: r.relation, language: r.language, tone: r.tone }, { ...r, id: r.user_id }, year);
     const phone = normalizePhone(r.phone);
     if (phone) return c.redirect(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`);
     return c.html(page(`Feliciteer ${r.name}`, `<p style="color:#6B6B6B">Er staat geen telefoonnummer bij ${esc(r.name)}. Kopieer de tekst en stuur hem zelf.</p>

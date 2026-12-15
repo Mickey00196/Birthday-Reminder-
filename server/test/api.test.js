@@ -182,6 +182,89 @@ test("mislukte mail wordt één keer opnieuw geprobeerd", opts, async () => {
   assert.equal(row.attempts, 2);
 });
 
+test("iOS: inloggen met 6-cijferige code geeft bearer-token", opts, async () => {
+  const email = "ios@example.com";
+  mails.length = 0;
+  assert.equal((await call("POST", "/api/auth/magic-link", { email, language: "en" }, null)).status, 200);
+  const m = mails[0];
+  const code = m.subject.match(/(\d{6})$/)[1];
+  assert.match(m.subject, /^Your Birthdays sign-in code/);
+  assert.match(m.text, new RegExp(code));
+  const wrong = code === "000000" ? "111111" : "000000";
+  const bad = await call("POST", "/api/auth/verify-code", { email, code: wrong }, null);
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.code, "invalid_code");
+  const ok = await call("POST", "/api/auth/verify-code", { email: "IOS@example.com ", code: code.slice(0, 3) + " " + code.slice(3) }, null);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.profile.email, email);
+  assert.equal(ok.headers.get("set-cookie"), null); // geen cookie voor de app
+  const res = await app.request("/api/me", { headers: { Authorization: `Bearer ${ok.body.token}` } });
+  assert.equal((await res.json()).email, email);
+  // dezelfde code werkt geen tweede keer
+  assert.equal((await call("POST", "/api/auth/verify-code", { email, code }, null)).body.code, "code_expired");
+});
+
+test("iOS: na 5 foute pogingen is de code ongeldig", opts, async () => {
+  const email = "brute@example.com";
+  mails.length = 0;
+  await call("POST", "/api/auth/magic-link", { email }, null);
+  const code = mails[0].subject.match(/(\d{6})$/)[1];
+  const wrong = code === "000000" ? "111111" : "000000";
+  for (let i = 0; i < 5; i++) assert.equal((await call("POST", "/api/auth/verify-code", { email, code: wrong }, null)).body.code, "invalid_code");
+  const r = await call("POST", "/api/auth/verify-code", { email, code }, null);
+  assert.equal(r.status, 400);
+  assert.equal(r.body.code, "code_expired");
+});
+
+test("Engelse toonnamen worden geaccepteerd", opts, async () => {
+  assert.equal((await call("PATCH", "/api/me", { default_tone: "funny" })).body.default_tone, "grappig");
+  const c = await call("POST", "/api/contacts", { name: "Toon", birth_day: 1, birth_month: 5, tone: "Short" });
+  assert.equal(c.body.tone, "luchtig");
+  assert.equal((await call("PATCH", "/api/me", { default_tone: "loud" })).status, 400);
+  await call("DELETE", `/api/contacts/${c.body.id}`);
+  await call("PATCH", "/api/me", { default_tone: "warm" });
+});
+
+test("AI-suggestie: gebruikt Claude, valt terug op vaste tekst, respecteert daglimiet", opts, async () => {
+  const c = (await call("POST", "/api/contacts", { name: "Julia de Vries", birth_day: 24, birth_month: 12, birth_year: 1998 })).body;
+  const seen = [];
+  globalThis.__jarigAiStub = async (facts) => { seen.push(facts); return "Happy birthday Julia! 🎉"; };
+  process.env.AI_DAILY_LIMIT = "2";
+  try {
+    const a = await call("POST", `/api/contacts/${c.id}/suggestion`);
+    assert.equal(a.body.source, "ai");
+    assert.equal(a.body.text, "Happy birthday Julia! 🎉");
+    assert.match(seen[0], /First name: Julia\n/);
+    assert.ok(!seen[0].includes("Vries")); // alleen voornaam naar de provider
+    globalThis.__jarigAiStub = async () => null; // provider faalt
+    const b = await call("POST", `/api/contacts/${c.id}/suggestion`);
+    assert.equal(b.body.source, "template");
+    const l = await call("POST", `/api/contacts/${c.id}/suggestion`); // derde keer vandaag: limiet
+    assert.equal(l.body.source, "template");
+    assert.equal(l.body.limited, true);
+  } finally {
+    delete globalThis.__jarigAiStub; delete process.env.AI_DAILY_LIMIT;
+    await call("DELETE", `/api/contacts/${c.id}`);
+  }
+});
+
+test("reminders in het Engels als de gebruiker Engels kiest", opts, async () => {
+  await db.query("delete from contacts"); await db.query("delete from reminder_log");
+  await call("PATCH", "/api/me", { default_language: "en", reminder_offsets: [0, 1], notify_time: "09:00", timezone: "Europe/Amsterdam" });
+  await call("POST", "/api/contacts/bulk", { contacts: [
+    { name: "Sophie", birth_day: 18, birth_month: 12, birth_year: 1997 },
+    { name: "James", birth_day: 19, birth_month: 12 },
+  ] });
+  mails.length = 0;
+  await runReminders(db, new Date("2026-12-18T08:00:00Z"));
+  const subjects = mails.map((m) => m.subject).sort();
+  assert.deepEqual(subjects, ["🎂 Sophie turns 29 today", "📅 James's birthday is tomorrow"]);
+  const today = mails.find((m) => m.subject.startsWith("🎂"));
+  assert.match(today.text, /Send via WhatsApp/);
+  assert.match(today.text, /Also this week:\n- James \(tomorrow\)/);
+  await call("PATCH", "/api/me", { default_language: "nl" });
+});
+
 test("account verwijderen wist alles", opts, async () => {
   assert.equal((await call("DELETE", "/api/me", null, tokenB)).status, 200);
   assert.equal((await call("GET", "/api/me", null, tokenB)).status, 401);
