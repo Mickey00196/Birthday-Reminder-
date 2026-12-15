@@ -11,7 +11,7 @@ let db, app, tokenA, tokenB;
 const mails = (globalThis.__jarigMailSink = []);
 
 const call = async (method, path, body, tok = tokenA) => {
-  const res = await app.request(path, { method, headers: { "Content-Type": "application/json", ...(tok ? { Authorization: `Bearer ${tok}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const res = await app.request(path, { method, headers: { "Content-Type": "application/json", ...(tok ? { Cookie: `jarig_session=${tok}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const type = res.headers.get("content-type") || "";
   return { status: res.status, body: type.includes("json") ? await res.json() : await res.text(), headers: res.headers };
 };
@@ -22,11 +22,13 @@ async function login(email) {
   const link = mails[0].text.match(/https?:\/\/\S+/)[0];
   const res = await app.request(new URL(link).pathname + new URL(link).search);
   assert.equal(res.status, 302);
-  const loc = res.headers.get("location");
+  assert.match(res.headers.get("location"), /\/welkom$/);
+  const cookie = res.headers.get("set-cookie");
+  assert.match(cookie, /HttpOnly/i);
   // dezelfde link werkt geen tweede keer
   const again = await app.request(new URL(link).pathname + new URL(link).search);
-  assert.match(again.headers.get("location"), /#error=/);
-  return loc.split("#token=")[1];
+  assert.match(again.headers.get("location"), /\/welkom\?fout=/);
+  return cookie.match(/jarig_session=([^;]+)/)[1];
 }
 
 before(async () => {
@@ -52,6 +54,9 @@ test("profiel bijwerken en valideren", opts, async () => {
   assert.equal(r.body.notify_time, "08:15");
   assert.deepEqual(r.body.reminder_offsets, [0, 7]);
   assert.equal(r.body.whatsapp_number, "+31612345678");
+  assert.equal(r.body.whatsapp_verified, false);
+  assert.equal(r.body.channel_whatsapp, false);
+  assert.equal((await call("PATCH", "/api/me", { channel_whatsapp: true })).status, 400);
   assert.equal((await call("PATCH", "/api/me", { notify_time: "08:10" })).status, 400);
   assert.equal((await call("PATCH", "/api/me", { channel_email: false, channel_whatsapp: false })).status, 400);
   assert.equal((await call("PATCH", "/api/me", { timezone: "Mars/Olympus" })).status, 400);
@@ -72,7 +77,7 @@ test("contacten: toevoegen, bewerken, isolatie tussen gebruikers", opts, async (
 });
 
 test("bulk-import slaat dubbelen over en is ongedaan te maken", opts, async () => {
-  const r = await call("POST", "/api/contacts/bulk", { contacts: [
+  const r = await call("POST", "/api/contacts/bulk", { skip_duplicates: true, contacts: [
     { name: "Tom", birth_day: 2, birth_month: 4 },
     { name: "sanne", birth_day: 14, birth_month: 3 },
     { name: "Lisa", birth_day: 29, birth_month: 2 },
@@ -84,6 +89,10 @@ test("bulk-import slaat dubbelen over en is ongedaan te maken", opts, async () =
   assert.equal(r.body.skipped, 2);
   const d = await call("POST", "/api/contacts/bulk-delete", { ids: r.body.added });
   assert.equal(d.body.deleted, 3);
+  // zonder skip_duplicates beslist de frontend ("Toch toevoegen")
+  const r2 = await call("POST", "/api/contacts/bulk", { contacts: [{ name: "Sanne", birth_day: 14, birth_month: 3 }] });
+  assert.equal(r2.body.added.length, 1);
+  await call("POST", "/api/contacts/bulk-delete", { ids: r2.body.added });
   assert.equal((await call("POST", "/api/contacts/bulk", { contacts: [{ name: "Fout", birth_day: 30, birth_month: 2 }] })).status, 400);
 });
 
@@ -176,4 +185,6 @@ test("mislukte mail wordt één keer opnieuw geprobeerd", opts, async () => {
 test("account verwijderen wist alles", opts, async () => {
   assert.equal((await call("DELETE", "/api/me", null, tokenB)).status, 200);
   assert.equal((await call("GET", "/api/me", null, tokenB)).status, 401);
+  const logs = await call("GET", "/api/contacts/00000000-0000-0000-0000-000000000000/reminders");
+  assert.equal(logs.status, 404);
 });

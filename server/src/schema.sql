@@ -9,7 +9,7 @@ create table if not exists profiles (
   timezone text not null default 'Europe/Amsterdam',
   notify_time text not null default '09:00',          -- HH:MM, stappen van 15 min
   reminder_offsets int[] not null default '{0}',      -- 0 = dag zelf, 1, 7
-  channel_whatsapp boolean not null default true,
+  channel_whatsapp boolean not null default false,       -- pas aan na WhatsApp-verificatie
   channel_email boolean not null default true,
   default_tone text not null default 'warm',          -- luchtig | warm | grappig
   default_language text not null default 'nl',        -- nl | en
@@ -80,3 +80,5 @@ create table if not exists sessions (
   expires_at timestamptz not null,
   created_at timestamptz not null default now()
 );
+
+alter table profiles alter column channel_whatsapp set default false;

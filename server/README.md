@@ -10,7 +10,7 @@ elke 5 minuten kijkt de server bij wie het gekozen tijdstip (in hun eigen tijdzo
 | Naam | Wat |
 |---|---|
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
-| `PUBLIC_URL` | publieke URL van deze API, bv. `https://jarig-api.up.railway.app` |
+| `PUBLIC_URL` | URL waarop de browser de API ziet (de frontend-URL, die proxyt `/api` en `/r`) |
 | `APP_URL` | URL van de frontend (komma-gescheiden voor meerdere), voor CORS en links in mails |
 | `RESEND_API_KEY` | **geheim**, zelf invullen. Railway blokkeert SMTP op Hobby, dus mail gaat via Resend |
 | `MAIL_FROM` | bv. `Jarig <reminders@jouwdomein.nl>`. Zonder eigen domein: `onboarding@resend.dev` (alleen naar je eigen Resend-adres) |
@@ -27,8 +27,10 @@ TEST_DATABASE_URL=postgres://.../leeg_testdb npm test   # let op: test wist het 
 
 ## API
 
-Zie [API.md](API.md). Inloggen geeft een sessietoken (`#token=` in de redirect naar `APP_URL/auth`);
-de frontend stuurt dat mee als `Authorization: Bearer <token>`.
+Zie [API.md](API.md). Inloggen zet een httpOnly-sessiecookie (`jarig_session`) en stuurt door naar `APP_URL/welkom`.
+De frontend-server (repo `verjaardag-in-zicht`) stuurt `/api/*` en `/r/*` door naar deze service via Railway's
+privénetwerk, zodat frontend en API voor de browser op hetzelfde domein staan en de cookie first-party is.
+Zet daarom `PUBLIC_URL` en `APP_URL` allebei op de URL van de frontend.
 
 ## Nog te doen (bouwvolgorde uit de spec)
 

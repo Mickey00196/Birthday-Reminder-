@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { isValidBirthday, isValidNotifyTime, isValidTimezone, normalizePhone, localParts } from "./dates.js";
 import { sendMail, magicLinkMail } from "./mail.js";
 import { getOrCreateSuggestion } from "./suggestions.js";
@@ -9,6 +10,8 @@ import { publicUrl, appUrl, sendTestReminder } from "./reminders.js";
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const token = () => crypto.randomBytes(32).toString("base64url");
 const SESSION_DAYS = 90;
+const COOKIE = "jarig_session";
+const secureCookie = () => (process.env.PUBLIC_URL || "").startsWith("https://");
 const RELATIONS = ["vriend", "familie", "collega", "anders"];
 const TONES = ["luchtig", "warm", "grappig"];
 const LANGS = ["nl", "en"];
@@ -16,7 +19,7 @@ const LANGS = ["nl", "en"];
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const bad = (msg) => { throw new HttpError(400, msg); };
 
-const PROFILE_FIELDS = "id,email,whatsapp_number,whatsapp_verified_at,whatsapp_opt_in_at,timezone,notify_time,reminder_offsets,channel_whatsapp,channel_email,default_tone,default_language,onboarded,created_at";
+const PROFILE_FIELDS = "id,email,whatsapp_number,(whatsapp_verified_at is not null) as whatsapp_verified,whatsapp_verified_at,whatsapp_opt_in_at,timezone,notify_time,reminder_offsets,channel_whatsapp,channel_email,default_tone,default_language,onboarded,created_at";
 const CONTACT_FIELDS = "id,name,birth_day,birth_month,birth_year,relation,phone,language,tone,notes,reminders_enabled,created_at";
 
 /** Controleert en normaliseert contactvelden. partial=true voor PATCH. */
@@ -55,6 +58,7 @@ export function createApp(db) {
     origin: (o) => (!origins.length || origins.includes(o) ? o : null),
     allowHeaders: ["Content-Type", "Authorization"],
     allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    credentials: true,
     maxAge: 86400,
   }));
 
@@ -80,8 +84,10 @@ export function createApp(db) {
   const finishLogin = async (c, email) => {
     const id = await upsertProfile(email.toLowerCase());
     const t = await createSession(id);
-    return c.redirect(`${appUrl()}/auth#token=${t}`);
+    setCookie(c, COOKIE, t, { httpOnly: true, secure: secureCookie(), sameSite: "Lax", path: "/", maxAge: SESSION_DAYS * 86400 });
+    return c.redirect(`${appUrl()}/welkom`);
   };
+  const loginError = (c, msg) => c.redirect(`${appUrl()}/welkom?fout=${encodeURIComponent(msg)}`);
 
   const lastMagic = new Map();
   app.post("/api/auth/magic-link", async (c) => {
@@ -101,7 +107,7 @@ export function createApp(db) {
     const t = c.req.query("token") || "";
     const { rows } = await db.query(
       "update magic_links set used_at=now() where token_hash=$1 and used_at is null and expires_at > now() returning email", [sha(t)]);
-    if (!rows[0]) return c.redirect(`${appUrl()}/auth#error=${encodeURIComponent("Deze link is verlopen of al gebruikt. Vraag een nieuwe aan.")}`);
+    if (!rows[0]) return loginError(c, "Deze link is verlopen of al gebruikt. Vraag een nieuwe aan.");
     return finishLogin(c, rows[0].email);
   });
 
@@ -117,22 +123,22 @@ export function createApp(db) {
   });
   app.get("/api/auth/google/callback", async (c) => {
     const state = c.req.query("state"); const started = oauthStates.get(state); oauthStates.delete(state);
-    if (!started || Date.now() - started > 600_000) return c.redirect(`${appUrl()}/auth#error=${encodeURIComponent("Inloggen is verlopen, probeer het opnieuw.")}`);
+    if (!started || Date.now() - started > 600_000) return loginError(c, "Inloggen is verlopen, probeer het opnieuw.");
     const res = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ code: c.req.query("code") || "", client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET || "", redirect_uri: `${publicUrl()}/api/auth/google/callback`, grant_type: "authorization_code" }),
     });
     const tok = await res.json();
-    if (!res.ok || !tok.id_token) return c.redirect(`${appUrl()}/auth#error=${encodeURIComponent("Inloggen met Google is mislukt.")}`);
+    if (!res.ok || !tok.id_token) return loginError(c, "Inloggen met Google is mislukt.");
     const claims = JSON.parse(Buffer.from(tok.id_token.split(".")[1], "base64url").toString()); // direct van Google over TLS ontvangen
-    if (!claims.email || !claims.email_verified) return c.redirect(`${appUrl()}/auth#error=${encodeURIComponent("Je Google-e-mailadres is niet geverifieerd.")}`);
+    if (!claims.email || !claims.email_verified) return loginError(c, "Je Google-e-mailadres is niet geverifieerd.");
     return finishLogin(c, claims.email);
   });
 
   // Alles hieronder vereist een sessie (Authorization: Bearer <token>).
   const auth = async (c, next) => {
     const h = c.req.header("Authorization") || "";
-    const t = h.startsWith("Bearer ") ? h.slice(7) : "";
+    const t = h.startsWith("Bearer ") ? h.slice(7) : getCookie(c, COOKIE) || "";
     if (!t) throw new HttpError(401, "Niet ingelogd.");
     const { rows } = await db.query(
       `select p.* from sessions s join profiles p on p.id=s.user_id where s.token_hash=$1 and s.expires_at > now()`, [sha(t)]);
@@ -144,6 +150,7 @@ export function createApp(db) {
 
   app.post("/api/auth/logout", async (c) => {
     await db.query("delete from sessions where token_hash=$1", [c.get("tokenHash")]);
+    deleteCookie(c, COOKIE, { path: "/" });
     return c.json({ ok: true });
   });
 
@@ -163,7 +170,8 @@ export function createApp(db) {
     }
     for (const k of ["channel_whatsapp", "channel_email", "onboarded"]) if (k in b) set[k] = !!b[k];
     const chW = set.channel_whatsapp ?? u.channel_whatsapp, chE = set.channel_email ?? u.channel_email;
-    if (!chW && !chE) bad("Zet minstens één kanaal aan.");
+    if (!chW && !chE) bad("Minstens één kanaal moet aan staan.");
+    if (set.channel_whatsapp && !u.whatsapp_verified_at) bad("Verifieer eerst je WhatsApp-nummer.");
     if ("default_tone" in b) { if (!TONES.includes(b.default_tone)) bad("Onbekende toon."); set.default_tone = b.default_tone; }
     if ("default_language" in b) { if (!LANGS.includes(b.default_language)) bad("Onbekende taal."); set.default_language = b.default_language; }
     if ("whatsapp_number" in b) {
@@ -191,13 +199,14 @@ export function createApp(db) {
 
   app.delete("/api/me", async (c) => {
     await db.query("delete from profiles where id=$1", [c.get("user").id]); // cascade: contacten, logs, sessies
+    deleteCookie(c, COOKIE, { path: "/" });
     return c.json({ ok: true });
   });
 
   app.get("/api/export.csv", async (c) => {
     const { rows } = await db.query(`select ${CONTACT_FIELDS} from contacts where user_id=$1 order by birth_month,birth_day,name`, [c.get("user").id]);
     const lines = ["naam,datum,telefoon,relatie,notitie", ...rows.map((r) => [r.name, `${pad(r.birth_day)}-${pad(r.birth_month)}${r.birth_year ? `-${r.birth_year}` : ""}`, r.phone, r.relation, r.notes].map(csvField).join(","))];
-    return c.body(lines.join("\n") + "\n", 200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="jarig-export.csv"' });
+    return c.body(lines.join("\n") + "\n", 200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="jarig-verjaardagen.csv"' });
   });
 
   // ---------------------------------------------------------------- contacten
@@ -227,7 +236,7 @@ export function createApp(db) {
   });
 
   app.post("/api/contacts/bulk", async (c) => {
-    const { contacts } = await c.req.json().catch(() => ({}));
+    const { contacts, skip_duplicates: skipDup = false } = await c.req.json().catch(() => ({}));
     if (!Array.isArray(contacts) || !contacts.length) bad("Geen verjaardagen om toe te voegen.");
     if (contacts.length > 2000) bad("Maximaal 2.000 verjaardagen per import.");
     const userId = c.get("user").id;
@@ -241,7 +250,8 @@ export function createApp(db) {
       await client.query("begin");
       for (const d of cleaned) {
         const key = `${d.name.toLowerCase()}|${d.birth_day}|${d.birth_month}`;
-        if (!d.allow && (seen.has(key) || names.has(d.name.toLowerCase()))) { skipped++; continue; }
+        // De frontend filtert dubbelen al (en "Toch toevoegen" moet erdoor), dus alleen op verzoek overslaan.
+        if (skipDup && !d.allow && (seen.has(key) || names.has(d.name.toLowerCase()))) { skipped++; continue; }
         seen.add(key); names.add(d.name.toLowerCase());
         const { rows } = await client.query(
           `insert into contacts (user_id,name,birth_day,birth_month,birth_year,relation,phone,notes) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
@@ -300,7 +310,7 @@ export function createApp(db) {
 
   app.get("/api/contacts/:id/reminders", async (c) => {
     const cur = await ownContact(c);
-    const { rows } = await db.query("select birthday_date::text, offset_days, channel, status, error, sent_at from reminder_log where contact_id=$1 order by sent_at desc limit 50", [cur.id]);
+    const { rows } = await db.query("select id, birthday_date::text, offset_days, channel, status, error, sent_at from reminder_log where contact_id=$1 order by sent_at desc limit 50", [cur.id]);
     return c.json(rows);
   });
 
