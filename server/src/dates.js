@@ -73,3 +73,8 @@ const MONTHS_NL = ["januari","februari","maart","april","mei","juni","juli","aug
 const DAYS_NL = ["zondag","maandag","dinsdag","woensdag","donderdag","vrijdag","zaterdag"];
 export const formatDateNl = (t) => `${t.day} ${MONTHS_NL[t.month - 1]}`;
 export const weekdayNl = (iso) => DAYS_NL[new Date(iso + "T00:00:00Z").getUTCDay()];
+
+const MONTHS_EN = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const DAYS_EN = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+export const formatDateEn = (t) => `${MONTHS_EN[t.month - 1]} ${t.day}`;
+export const weekdayEn = (iso) => DAYS_EN[new Date(iso + "T00:00:00Z").getUTCDay()];

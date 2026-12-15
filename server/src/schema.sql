@@ -82,3 +82,16 @@ create table if not exists sessions (
 );
 
 alter table profiles alter column channel_whatsapp set default false;
+
+-- Native app (Birthdays, iOS): inloggen met een 6-cijferige code uit dezelfde mail, i.p.v. een webcookie.
+alter table magic_links add column if not exists code_hash text;
+alter table magic_links add column if not exists attempts smallint not null default 0;
+create index if not exists magic_links_email_idx on magic_links(email);
+
+-- AI-suggesties: per gebruiker tellen voor een dagelijkse limiet (kosten in de bèta beheersen, geen betaalmuur).
+create table if not exists ai_usage (
+  user_id uuid not null references profiles(id) on delete cascade,
+  day date not null,
+  count int not null default 0,
+  primary key (user_id, day)
+);

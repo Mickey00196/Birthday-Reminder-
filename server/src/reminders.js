@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { localParts, addDays, minutesOf, ageOn, formatDateNl, weekdayNl, isLeap } from "./dates.js";
+import { localParts, addDays, minutesOf, ageOn, formatDateNl, weekdayNl, formatDateEn, weekdayEn, isLeap } from "./dates.js";
 import { getOrCreateSuggestion } from "./suggestions.js";
 import { sendMail, reminderMail } from "./mail.js";
 
@@ -28,7 +28,12 @@ export async function createReminderLink(db, userId, contactId, birthdayDate) {
   return `${publicUrl()}/r/${token}`;
 }
 
-function whenLabel(offset, target) {
+function whenLabel(offset, target, lang = "nl") {
+  if (lang === "en") {
+    if (offset === 0) return "today";
+    if (offset === 1) return `tomorrow (${formatDateEn(target)})`;
+    return `next ${weekdayEn(target.date)} (${formatDateEn(target)})`;
+  }
   if (offset === 0) return "vandaag";
   if (offset === 1) return `morgen (${formatDateNl(target)})`;
   return `volgende week ${weekdayNl(target.date)} (${formatDateNl(target)})`;
@@ -57,13 +62,13 @@ async function log(db, { userId, contactId, birthdayDate, offset, channel, statu
   );
 }
 
-async function upcomingThisWeek(db, userId, today, exclude) {
+async function upcomingThisWeek(db, userId, today, exclude, lang = "nl") {
   const out = [];
   for (let i = 1; i <= 6 && out.length < 5; i++) {
     const t = addDays(today, i);
     for (const c of await birthdaysOn(db, userId, t)) {
       if (exclude.has(c.id) || out.length >= 5) continue;
-      out.push({ name: c.name, label: i === 1 ? "morgen" : `${weekdayNl(t.date)} ${formatDateNl(t)}` });
+      out.push({ name: c.name, label: lang === "en" ? (i === 1 ? "tomorrow" : `${weekdayEn(t.date)} ${formatDateEn(t)}`) : (i === 1 ? "morgen" : `${weekdayNl(t.date)} ${formatDateNl(t)}`) });
     }
   }
   return out;
@@ -76,6 +81,7 @@ async function processUserOffset(db, profile, today, offset, now) {
   if (!contacts.length) return 0;
 
   let sent = 0;
+  const lang = profile.default_language === "en" ? "en" : "nl";
   if (profile.channel_email) {
     const due = [];
     for (const c of contacts) if (await shouldSend(db, c.id, target.date, offset, "email", now)) due.push(c);
@@ -84,10 +90,10 @@ async function processUserOffset(db, profile, today, offset, now) {
       for (const c of due) {
         const suggestion = offset === 0 ? (await getOrCreateSuggestion(db, c, profile, target.year)).text : null;
         const sendUrl = offset === 0 ? await createReminderLink(db, profile.id, c.id, target.date) : null;
-        items.push({ contactId: c.id, name: c.name, age: ageOn(c.birth_year, target.year), suggestion, sendUrl, when: whenLabel(offset, target) });
+        items.push({ contactId: c.id, name: c.name, age: ageOn(c.birth_year, target.year), suggestion, sendUrl, when: whenLabel(offset, target, lang) });
       }
-      const upcoming = offset === 0 ? await upcomingThisWeek(db, profile.id, today, new Set(due.map((c) => c.id))) : [];
-      const mail = reminderMail({ offset, items, upcoming, appUrl: appUrl() });
+      const upcoming = offset === 0 ? await upcomingThisWeek(db, profile.id, today, new Set(due.map((c) => c.id)), lang) : [];
+      const mail = reminderMail({ offset, items, upcoming, appUrl: appUrl(), lang });
       try {
         const r = await sendMail({ to: profile.email, ...mail });
         for (const c of due) await log(db, { userId: profile.id, contactId: c.id, birthdayDate: target.date, offset, channel: "email", status: "sent", providerId: r.id });
@@ -121,11 +127,13 @@ export async function runReminders(db, now = new Date()) {
 /** Testreminder: een voorbeeldmail met de eerstvolgende jarige (of een voorbeeld). */
 export async function sendTestReminder(db, profile) {
   const lp = localParts(new Date(), profile.timezone);
+  const lang = profile.default_language === "en" ? "en" : "nl";
+  const when = lang === "en" ? "today (test)" : "vandaag (test)";
   const { rows } = await db.query("select * from contacts where user_id=$1 order by created_at limit 1", [profile.id]);
   const c = rows[0];
   const item = c
-    ? { contactId: c.id, name: c.name, age: ageOn(c.birth_year, lp.year), suggestion: (await getOrCreateSuggestion(db, c, profile, lp.year)).text, sendUrl: await createReminderLink(db, profile.id, c.id, lp.date), when: "vandaag (test)" }
-    : { contactId: "", name: "Sanne", age: 31, suggestion: "Gefeliciteerd Sanne! Ik hoop dat je een topdag hebt. 🥂", sendUrl: appUrl(), when: "vandaag (test)" };
-  const mail = reminderMail({ offset: 0, items: [item], upcoming: [], appUrl: appUrl() });
+    ? { contactId: c.id, name: c.name, age: ageOn(c.birth_year, lp.year), suggestion: (await getOrCreateSuggestion(db, c, profile, lp.year)).text, sendUrl: await createReminderLink(db, profile.id, c.id, lp.date), when }
+    : { contactId: "", name: "Sophie", age: 29, suggestion: lang === "en" ? "Happy birthday Sophie! Hope you have a wonderful day. 🥂" : "Gefeliciteerd Sophie! Ik hoop dat je een topdag hebt. 🥂", sendUrl: appUrl(), when };
+  const mail = reminderMail({ offset: 0, items: [item], upcoming: [], appUrl: appUrl(), lang });
   return sendMail({ to: profile.email, ...mail, subject: `[Test] ${mail.subject}` });
 }

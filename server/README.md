@@ -15,7 +15,12 @@ elke 5 minuten kijkt de server bij wie het gekozen tijdstip (in hun eigen tijdzo
 | `RESEND_API_KEY` | **geheim**, zelf invullen. Railway blokkeert SMTP op Hobby, dus mail gaat via Resend |
 | `MAIL_FROM` | bv. `Jarig <reminders@jouwdomein.nl>`. Zonder eigen domein: `onboarding@resend.dev` (alleen naar je eigen Resend-adres) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optioneel, voor "Doorgaan met Google" |
+| `ANTHROPIC_API_KEY` | **geheim**, optioneel. Zet AI-suggesties aan (Claude). Zonder sleutel: vaste teksten |
+| `ANTHROPIC_MODEL` | optioneel, standaard `claude-opus-5-5`. Bv. `claude-haiku-5-5` voor lagere kosten |
+| `AI_DAILY_LIMIT` | optioneel, standaard `20` AI-suggesties per gebruiker per dag (daarna vaste tekst) |
 | `NODE_ENV` | `production` |
+
+Een voorbeeld met alleen placeholders staat in [`.env.example`](.env.example).
 
 ## Lokaal draaien en testen
 
@@ -34,5 +39,14 @@ Zet daarom `PUBLIC_URL` en `APP_URL` allebei op de URL van de frontend.
 
 ## Nog te doen (bouwvolgorde uit de spec)
 
-- Stap 4: AI-suggesties (nu vaste teksten per toon en taal als fallback).
-- Stap 5: WhatsApp (provider-keuze open: Meta Cloud API of Twilio). Endpoints geven nu 501.
+- WhatsApp via Meta WhatsApp Cloud API (keuze Mick, 2026-12-15). Endpoints geven nu nog 501.
+
+## iOS-app (Birthdays)
+
+De native app logt in zonder cookie: `POST /api/auth/magic-link {email, language:"en"}` stuurt een mail met
+link én 6-cijferige code, `POST /api/auth/verify-code {email, code}` geeft `{token, profile}`. Bewaar het token in
+de Keychain en stuur het mee als `Authorization: Bearer <token>`. Fouten hebben naast `error` een vaste `code`
+(bv. `invalid_code`, `code_expired`, `rate_limited`) zodat de app eigen Engelse teksten kan tonen.
+
+AI-suggesties: alleen voornaam, relatie, leeftijd, toon en taal gaan naar Claude; geen notities, nummers of foto's.
+Mislukt of geweigerd = vaste tekst. Er wordt nooit automatisch iets naar vrienden gestuurd.
